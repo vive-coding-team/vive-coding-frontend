@@ -1,13 +1,14 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { Layout } from '@/components/Layout';
 import { ResultScreen } from '@/components/features/ResultScreen';
 import { Button } from '@/components/ui/Button';
 import { usePdfExtract } from '@/hooks/usePdfExtract';
 import { analyzeWithGemini } from '@/services/geminiService';
-import { SAMPLE_TEXT, SAMPLE_PAGE_COUNT } from '@/constants/sampleData';
+import { useExtractionStore } from '@/store/extractionStore';
+import { SAMPLE_TEXT } from '@/constants/sampleData';
 import type { Report } from '@/types/report';
 
-type AnalysisState =
+type SampleState =
   | { status: 'idle' }
   | { status: 'analyzing' }
   | { status: 'done'; report: Report }
@@ -15,71 +16,65 @@ type AnalysisState =
 
 function PdfPage() {
   const { state: pdfState, extract, reset: resetPdf } = usePdfExtract();
-  const [analysisState, setAnalysisState] = useState<AnalysisState>({ status: 'idle' });
+  const storeReport = useExtractionStore((s) => s.report);
+  const clearStore = useExtractionStore((s) => s.clear);
+  const [sampleState, setSampleState] = useState<SampleState>({ status: 'idle' });
   const inputRef = useRef<HTMLInputElement>(null);
-  const analyzingRef = useRef(false);
-
-  useEffect(() => {
-    if (pdfState.status !== 'done') return;
-    if (analyzingRef.current) return;
-    analyzingRef.current = true;
-    setAnalysisState({ status: 'analyzing' });
-    analyzeWithGemini(pdfState.result.text ?? '', pdfState.result.pageCount ?? 0)
-      .then((report) => setAnalysisState({ status: 'done', report }))
-      .catch((e: unknown) =>
-        setAnalysisState({ status: 'failed', error: e instanceof Error ? e.message : '분석 실패' }),
-      );
-  }, [pdfState]);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     e.target.value = '';
-    analyzingRef.current = false;
-    setAnalysisState({ status: 'idle' });
+    setSampleState({ status: 'idle' });
     extract(file);
   };
 
   const handleReset = () => {
-    analyzingRef.current = false;
     resetPdf();
-    setAnalysisState({ status: 'idle' });
+    clearStore();
+    setSampleState({ status: 'idle' });
   };
 
   const handleSampleTest = () => {
-    analyzingRef.current = true;
-    setAnalysisState({ status: 'analyzing' });
-    analyzeWithGemini(SAMPLE_TEXT, SAMPLE_PAGE_COUNT)
-      .then((report) => setAnalysisState({ status: 'done', report }))
+    setSampleState({ status: 'analyzing' });
+    analyzeWithGemini([SAMPLE_TEXT])
+      .then((report) => setSampleState({ status: 'done', report }))
       .catch((e: unknown) =>
-        setAnalysisState({ status: 'failed', error: e instanceof Error ? e.message : '분석 실패' }),
+        setSampleState({ status: 'failed', error: e instanceof Error ? e.message : '분석 실패' }),
       );
   };
 
-  if (analysisState.status === 'done') {
-    return <ResultScreen report={analysisState.report} onReset={handleReset} />;
+  if (pdfState.status === 'done' && storeReport) {
+    return <ResultScreen report={storeReport} onReset={handleReset} />;
+  }
+
+  if (sampleState.status === 'done') {
+    return <ResultScreen report={sampleState.report} onReset={handleReset} />;
   }
 
   const isLoading =
     pdfState.status === 'uploading' ||
-    pdfState.status === 'processing' ||
-    analysisState.status === 'analyzing';
+    pdfState.status === 'analyzing' ||
+    sampleState.status === 'analyzing';
 
   const statusText = (() => {
     if (pdfState.status === 'uploading') return 'PDF 업로드 중...';
-    if (pdfState.status === 'processing') return '텍스트 추출 중...';
-    if (analysisState.status === 'analyzing') return 'AI 분석 중...';
+    if (pdfState.status === 'analyzing') {
+      const { current, total } = pdfState;
+      return total > 0 ? `AI 분석 중... (${current}/${total})` : 'AI 분석 중...';
+    }
+    if (sampleState.status === 'analyzing') return 'AI 분석 중...';
     return null;
   })();
 
   const errorText =
     pdfState.status === 'failed'
       ? pdfState.error
-      : analysisState.status === 'failed'
-        ? analysisState.error
+      : sampleState.status === 'failed'
+        ? sampleState.error
         : null;
 
-  const hasStarted = pdfState.status !== 'idle';
+  const hasStarted = pdfState.status !== 'idle' || sampleState.status !== 'idle';
 
   return (
     <Layout>

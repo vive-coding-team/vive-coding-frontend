@@ -1,9 +1,11 @@
 import { useRef } from 'react';
 import { usePdfExtract } from '@/hooks/usePdfExtract';
+import { useExtractionStore } from '@/store/extractionStore';
 import { Button } from '@/components/ui/Button';
 
 export function PdfUploader() {
   const { state, extract, reset } = usePdfExtract();
+  const result = useExtractionStore((s) => s.result);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -12,7 +14,7 @@ export function PdfUploader() {
     e.target.value = '';
   };
 
-  const isLoading = state.status === 'uploading' || state.status === 'processing';
+  const isLoading = state.status === 'uploading' || state.status === 'analyzing';
 
   return (
     <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
@@ -41,9 +43,9 @@ export function PdfUploader() {
         />
       </div>
 
-      {state.status === 'processing' && (
+      {state.status === 'analyzing' && (
         <p className="mt-3 text-sm text-gray-500">
-          추출 중입니다... (jobId: {state.jobId})
+          분석 중... ({state.current}/{state.total})
         </p>
       )}
 
@@ -51,15 +53,15 @@ export function PdfUploader() {
         <p className="mt-3 text-sm text-red-500">{state.error}</p>
       )}
 
-      {state.status === 'done' && (
+      {state.status === 'done' && result && (
         <div className="mt-4">
           <div className="mb-2 flex items-center justify-between">
             <span className="text-sm font-medium text-gray-700">
-              추출 결과 ({state.result.pageCount}페이지)
+              추출 결과 ({result.body.length}페이지)
             </span>
           </div>
           <pre className="max-h-96 overflow-auto whitespace-pre-wrap rounded-lg bg-gray-50 p-3 text-xs text-gray-800">
-            {state.result.text}
+            {result.body.join('\n\n')}
           </pre>
         </div>
       )}
